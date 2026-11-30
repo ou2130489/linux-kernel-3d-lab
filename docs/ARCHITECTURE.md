@@ -1,18 +1,18 @@
-# Архитектурная спецификация
+# Architectural Specification
 
-## 1. Модульная структура кодовой базы
-* `init.lua` — точка входа, регистрация воксельных узлов, генератор 4-уровневого комплекса, симуляция POST-загрузки.
-* `proc_graph.lua` — парсер таблицы процессов `/proc`, расчёт глубины дерева `PPID`, рендеринг 3D-графа и сквозных трасс до аппаратных компонентов.
-* `irq_glitch.lua` — телеметрия нагрузки CPU (`/proc/stat`, `/proc/loadavg`), счётчиков прерываний (`/proc/interrupts`) и сетевого трафика (`/proc/net/dev`).
-* `net_topology.lua` — генератор внешней сетевой инфраструктуры и визуализатор трассировки пакетов `RX/TX` с контролем состояния линка.
-* `net_sec_lab.lua` — прямой парсер таблиц сокетов ядра (`/proc/net/tcp`, `/proc/net/udp`), UI-консоль администрирования и серверные спавнеры частиц (`add_particlespawner`) для сценариев атак.
-* `teleports.lua` — система пространственной навигации между уровнями комплекса.
+## 1. Codebase Modularity
+* `init.lua` — Entry point, voxel node registration, 4-layer architecture generator, POST boot simulation.
+* `proc_graph.lua` — `/proc` process table parser, `PPID` hierarchy depth solver, 3D graph & hardware trace renderer.
+* `irq_glitch.lua` — CPU load (`/proc/stat`, `/proc/loadavg`), interrupt counters (`/proc/interrupts`), and network throughput (`/proc/net/dev`) telemetry.
+* `net_topology.lua` — External network infrastructure generator and `RX/TX` packet stream visualizer with link-state detection.
+* `net_sec_lab.lua` — Direct kernel socket table parser (`/proc/net/tcp`, `/proc/net/udp`), SecOps diagnostic UI, and server-side particle spawners (`add_particlespawner`) for attack scenarios.
+* `teleports.lua` — Inter-layer spatial teleportation system.
 
-## 2. Координатная карта 3D-пространства
-* `Y = 2..4` — Уровень 0: Прошивка AMI UEFI BIOS и загрузочный сектор EFI.
-* `Y = 10..13` — Уровень 1: Материнская плата (CPU, Cache, RAM, PCH, Wi-Fi NIC).
-* `Y = 18..20` — Уровень 2: Пространство ядра (`Kernel Space`, Ring 0).
-* `Y = 25` — Аппаратный барьер защиты колец (`Ring 3 <-> Ring 0`).
-* `Y = 26..28` — Уровень 3: Пространство пользователя (`User Space`, Ring 3).
-* `Y = 34..48` — Уровень 4: Динамический 3D-граф процессов (`/htop3d`).
-* `Z = 15..84` — Внешняя сетевая магистраль (Шлюз/DNS -> Оператор связи -> Внешний DNS -> Интернет `:443`).
+## 2. 3D Coordinate Layout
+* `Y = 2..4` — Level 0: AMI UEFI BIOS Firmware & EFI System Partition.
+* `Y = 10..13` — Level 1: Motherboard Hardware (CPU, Cache, RAM, PCH, Wi-Fi NIC).
+* `Y = 18..20` — Level 2: Kernel Space (`Ring 0`).
+* `Y = 25` — Hardware Protection Barrier (`Ring 3 <-> Ring 0`).
+* `Y = 26..28` — Level 3: User Space (`Ring 3`).
+* `Y = 34..48` — Level 4: Dynamic 3D Process Graph (`/htop3d`).
+* `Z = 15..84` — External Network Backbone (Gateway/DNS -> ISP Core -> Upstream DNS -> Internet `:443`).

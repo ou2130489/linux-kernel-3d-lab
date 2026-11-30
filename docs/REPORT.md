@@ -1,10 +1,10 @@
-# Отчёт о реализации и оптимизации
+# Implementation & Optimization Report
 
-## 1. Архитектурные решения
-1. Реализована 4-уровневая воксельная модель вычислительной системы (`UEFI BIOS` -> `Hardware Platform` -> `Kernel Space` -> `User Space`), адаптированная под архитектуру x86_64 (Intel Alder Lake-N, DDR4, SATA AHCI, PCIe WLAN).
-2. Обеспечена безопасная интеграция с псевдофайловой системой ядра Linux (`/proc`, `/sys`) через доверенное окружение Luanti (`secure.trusted_mods`) в режиме строгого чтения (`Read-Only`) без модификации системных параметров ОС.
-3. Реализован подключаемый модуль моделирования сетевых инцидентов (`SYN Flood`, `DNS Spoofing`, `Port Scan`, `ARP MITM`) с консолью диагностики и интерактивными сценариями нейтрализации угроз.
+## 1. Key Engineering Milestones
+1. Designed and implemented a 4-tier voxel model of a computing system (`UEFI BIOS` -> `Hardware Platform` -> `Kernel Space` -> `User Space`), tailored to an x86_64 architecture (Intel Alder Lake-N, DDR4, SATA AHCI, PCIe WLAN).
+2. Integrated safe, strictly read-only telemetry extraction from the Linux `/proc` and `/sys` pseudo-filesystems via Luanti's `secure.trusted_mods` environment.
+3. Built a pluggable SecOps simulation lab featuring 4 attack scenarios (`SYN Flood`, `DNS Spoofing`, `Port Scan`, `ARP MITM`), live diagnostic utilities, and interactive mitigation steps (`tcp_syncookies`, `nftables`, `DNSSEC/DoT`, `Static ARP`).
 
-## 2. Оптимизация производительности
-* **Прямой парсинг структур ядра:** чтение активных сетевых соединений переведено с вызова внешних утилит (`io.popen`) на прямой разбор шестнадцатеричных таблиц `/proc/net/tcp` и `/proc/net/udp`, что исключило накладные расходы на порождение дочерних процессов.
-* **Оптимизация сетевого взаимодействия клиент-сервер:** для динамических 3D-сущностей отключена статическая сериализация в чанки (`static_save = false`), а потоки частиц переведены на серверные эмиттеры (`minetest.add_particlespawner`), что минимизировало нагрузку на сетевой буфер.
+## 2. Performance Optimizations
+* **Direct Kernel Table Parsing:** Migrated active socket discovery from external subprocess spawning (`io.popen`) to direct hexadecimal parsing of `/proc/net/tcp` and `/proc/net/udp`, eliminating fork/exec overhead.
+* **Client-Server Network Traffic Reduction:** Disabled static chunk serialization (`static_save = false`) for transient 3D entities and migrated high-volume attack particle streams to server-side emitters (`minetest.add_particlespawner`), preventing packet quota saturation.
