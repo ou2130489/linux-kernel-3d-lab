@@ -1,4 +1,6 @@
-local ie = ...
+local ie, sys_info = ...
+sys_info = sys_info or {cpu_model = "Generic Linux CPU", ram_gb = 4}
+
 local active_entities = {}
 local proc_cache = {}
 
@@ -6,6 +8,19 @@ local function c_cyan(t) return minetest.colorize("#00f0ff", t) end
 local function c_mag(t)  return minetest.colorize("#ff00aa", t) end
 local function c_lime(t) return minetest.colorize("#39ff14", t) end
 local function c_gold(t) return minetest.colorize("#ffcc00", t) end
+
+local LINE_TEX = {
+    ["#bd00ff"] = "default_steel_block.png^[colorize:#bd00ff:240",
+    ["#00f0ff"] = "default_steel_block.png^[colorize:#00f0ff:240",
+    ["#ff2a55"] = "default_steel_block.png^[colorize:#ff2a55:240",
+    ["#ffaa00"] = "default_steel_block.png^[colorize:#ffaa00:240",
+}
+
+local NODE_TEX = {}
+for col, _ in pairs(LINE_TEX) do
+    local t = "default_obsidian.png^(default_glass.png^[colorize:" .. col .. ":220)"
+    NODE_TEX[col] = {t, t, t, t, t, t}
+end
 
 local quotes = {
     "«Всё есть файл» — философия Unix и VFS ядра Linux.",
@@ -15,53 +30,85 @@ local quotes = {
     "«Ядро не доверяет User Space: каждый системный вызов проходит через границу колец»."
 }
 
-local function scan_proc_tree()
-    if not ie then return {}, "no_ie" end
-    local list = {}
-    local handle = ie.io.popen("ps -eo pid=,ppid=,state=,rss=,nlwp=,comm= --sort=-rss | head -n 30")
-    if not handle then return {}, "popen_fail" end
+local function read_proc_entry(pid)
+    if not ie then return nil end
+    local f_stat = ie.io.open("/proc/" .. pid .. "/stat", "r")
+    if not f_stat then return nil end
+    local raw_stat = f_stat:read("*a")
+    f_stat:close()
+    if not raw_stat then return nil end
 
-    local function add_pid_line(line)
-        local pid, ppid, state, rss, threads, name = line:match("^%s*(%d+)%s+(%d+)%s+(%a)%s+(%d+)%s+(%d+)%s+(.+)$")
-        pid = tonumber(pid)
-        if not pid then return end
-        local full_cmd = "[" .. name .. "]"
-        local f_cmd = ie.io.open("/proc/" .. pid .. "/cmdline", "r")
-        if f_cmd then
-            local raw = (f_cmd:read("*a") or ""):gsub("%z", " ")
-            f_cmd:close()
-            if raw:match("%S") then full_cmd = raw end
-        end
-        list[pid] = {
-            pid = pid,
-            ppid = tonumber(ppid) or 0,
-            name = name,
-            state = state,
-            rss_mb = math.floor((tonumber(rss) or 0) / 1024),
-            threads = tonumber(threads) or 1,
-            cmd = full_cmd:sub(1, 140)
-        }
+    local name, rest = raw_stat:match("^%d+%s+%((.-)%)%s+(.+)$")
+    if not name or not rest then return nil end
+
+    local fields = {}
+    for w in rest:gmatch("%S+") do
+        table.insert(fields, w)
     end
 
-    for line in handle:lines() do add_pid_line(line) end
-    handle:close()
+    local state = fields[1] or "S"
+    local ppid = tonumber(fields[2]) or 0
+    local threads = tonumber(fields[18]) or 1
+    local rss_pages = tonumber(fields[22]) or 0
+    local rss_mb = math.floor((rss_pages * 4096) / (1024 * 1024))
 
-    local added = true
-    while added do
-        added = false
-        for _, p in pairs(list) do
-            if p.ppid > 0 and not list[p.ppid] then
-                local h_p = ie.io.popen("ps -p " .. p.ppid .. " -o pid=,ppid=,state=,rss=,nlwp=,comm=")
-                if h_p then
-                    local pline = h_p:read("*l")
-                    h_p:close()
-                    if pline and pline:match("%d") then
-                        add_pid_line(pline)
-                        added = true
-                        break
-                    end
-                end
+    local full_cmd = "[" .. name .. "]"
+    local f_cmd = ie.io.open("/proc/" .. pid .. "/cmdline", "r")
+    if f_cmd then
+        local raw_cmd = (f_cmd:read("*a") or ""):gsub("%z", " ")
+        f_cmd:close()
+        if raw_cmd:match("%S") then
+            full_cmd = raw_cmd
+        end
+    end
+
+    return {
+        pid = pid,
+        ppid = ppid,
+        name = name,
+        state = state,
+        rss_mb = rss_mb,
+        threads = threads,
+        cmd = full_cmd:sub(1, 140)
+    }
+end
+
+local function scan_proc_tree()
+    if not ie then return {}, "no_ie" end
+    local all_procs = {}
+    local ranked = {}
+
+    local h_ls = ie.io.popen("ls -1 /proc 2>/dev/null")
+    if not h_ls then return {}, "proc_open_fail" end
+    for entry in h_ls:lines() do
+        local pid = tonumber(entry)
+        if pid then
+            local p = read_proc_entry(pid)
+            if p then
+                all_procs[pid] = p
+                table.insert(ranked, p)
             end
+        end
+    end
+    h_ls:close()
+
+    table.sort(ranked, function(a, b)
+        if a.state == "R" and b.state ~= "R" then return true end
+        if b.state == "R" and a.state ~= "R" then return false end
+        return a.rss_mb > b.rss_mb
+    end)
+
+    local list = {}
+    local limit = math.min(#ranked, 30)
+    for i = 1, limit do
+        local p = ranked[i]
+        list[p.pid] = p
+        local cur_ppid = p.ppid
+        local guard = 0
+        while cur_ppid > 0 and not list[cur_ppid] and all_procs[cur_ppid] and guard < 12 do
+            list[cur_ppid] = all_procs[cur_ppid]
+            cur_ppid = all_procs[cur_ppid].ppid
+            guard = guard + 1
         end
     end
 
@@ -77,17 +124,19 @@ local function get_depth(pid, list, visited)
     return 1 + get_depth(list[pid].ppid, list, visited)
 end
 
-local function draw_thin_line(p1, p2, color, density)
+local function draw_thin_line(p1, p2, color)
     local dx, dy, dz = p2.x - p1.x, p2.y - p1.y, p2.z - p1.z
-    local dist = math.sqrt(dx*dx + dy*dy + dz*dz)
-    local steps = math.min(math.max(math.floor(dist * (density or 3.5)), 8), 75)
-    local tex = "default_steel_block.png^[colorize:" .. color .. ":240"
+    local dist = math.sqrt(dx * dx + dy * dy + dz * dz)
+    local steps = math.min(math.max(math.floor(dist * 1.2), 5), 22)
+    local tex = LINE_TEX[color] or LINE_TEX["#00f0ff"]
+    local inv_steps = 1.0 / steps
+
     for i = 1, steps - 1 do
-        local t = i / steps
+        local t = i * inv_steps
         minetest.add_particle({
             pos = {x = p1.x + dx * t, y = p1.y + dy * t, z = p1.z + dz * t},
             expirationtime = 3.9,
-            size = 0.65,
+            size = 0.75,
             texture = tex,
             glow = 14,
         })
@@ -97,11 +146,11 @@ end
 minetest.register_entity("linux_kernel_3d:proc_node", {
     initial_properties = {
         visual = "cube",
-        textures = {"default_obsidian.png", "default_obsidian.png",
-         "default_obsidian.png", "default_obsidian.png", "default_obsidian.png", "default_obsidian.png"},
+        textures = NODE_TEX["#00f0ff"],
         visual_size = {x = 0.65, y = 0.65, z = 0.65},
         physical = false,
-        pointable = true, static_save = false,
+        pointable = true,
+        static_save = false,
         glow = 13,
     },
     pid = 0,
@@ -110,8 +159,9 @@ minetest.register_entity("linux_kernel_3d:proc_node", {
         if not p then return end
         local parent = proc_cache[p.ppid]
         local parent_name = parent and (parent.name .. " (PID " .. p.ppid .. ")") or ("PID " .. p.ppid)
-        local hw_target = (p.state == "R") and "Intel N95 CPU Core (Активное исполнение)"
-            or ((p.state == "D") and "NVMe PCIe SSD (Ожидание ввода-вывода)" or "16GB DDR4 RAM (Страницы памяти в ОЗУ)")
+        local hw_target = (p.state == "R") and (sys_info.cpu_model .. " Core (Активное исполнение)")
+            or ((p.state == "D") and "Block Storage I/O (Ожидание ввода-вывода)"
+                or (sys_info.ram_gb .. "GB RAM (Страницы памяти в ОЗУ)"))
         local q = quotes[(p.pid % #quotes) + 1]
 
         local fs = "size[8.6,7.2]" ..
@@ -182,20 +232,19 @@ local function update_3d_graph()
                 hw_pos = {x = 0, y = 11, z = -6}
             end
 
-            local tex = "default_obsidian.png^(default_glass.png^[colorize:" .. color .. ":220)"
             ent:set_properties({
                 visual_size = {x = scale, y = scale, z = scale},
-                textures = {tex, tex, tex, tex, tex, tex},
+                textures = NODE_TEX[color],
                 nametag = p.name .. " [" .. pid .. "] " .. p.rss_mb .. "MB",
                 nametag_color = color
             })
 
             if positions[p.ppid] then
-                draw_thin_line(pos, positions[p.ppid], "#bd00ff", 4.0)
+                draw_thin_line(pos, positions[p.ppid], "#bd00ff")
             end
 
             if p.state == "R" or p.state == "D" or p.rss_mb > 40 then
-                draw_thin_line(pos, hw_pos, color, 2.5)
+                draw_thin_line(pos, hw_pos, color)
             end
         end
     end
@@ -222,7 +271,7 @@ minetest.register_chatcommand("htop3d", {
         local status = update_3d_graph()
         local player = minetest.get_player_by_name(name)
         if player then player:set_pos({x = 0, y = 35.5, z = -8}) end
-        return true, c_cyan("[GLITCH HTOP-3D] ") .. c_lime("Активных процессов: "
-         .. tostring(status) .. ". ") .. c_mag("Тонкие нити связывают User Space с железом Intel N95 сквозь все кольца!")
+        return true, c_cyan("[GLITCH HTOP-3D] ") .. c_lime("Активных процессов: " .. tostring(status) .. ". ")
+            .. c_mag("Тонкие нити связывают User Space с железом " .. sys_info.cpu_model .. " сквозь все кольца!")
     end,
 })

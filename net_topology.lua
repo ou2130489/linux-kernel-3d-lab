@@ -1,6 +1,12 @@
-local ie, mod_storage = ...
+local ie, mod_storage, sys_info = ...
+sys_info = sys_info or {iface = "lo", gateway_ip = "127.0.0.1", local_ip = "127.0.0.1"}
+
 local function c_cyan(t) return minetest.colorize("#00f0ff", t) end
 local function c_lime(t) return minetest.colorize("#39ff14", t) end
+
+local TEX_TX   = "default_steel_block.png^[colorize:#ff00aa:250"
+local TEX_RX   = "default_steel_block.png^[colorize:#00f0ff:250"
+local TEX_DOWN = "default_steel_block.png^[colorize:#ff2a55:245"
 
 local function reg_net_node(name, desc, color, light, info)
     local tex = "default_obsidian.png^(default_glass.png^[colorize:" .. color .. ":215)"
@@ -15,8 +21,8 @@ local function reg_net_node(name, desc, color, light, info)
     })
 end
 
-reg_net_node("net_gw", "Gateway & DNS 192.168.40.159", "#00f0ff", 13,
-    "Шлюз и DNS: 192.168.40.159\nNAT-трансляция для 192.168.40.59/24")
+reg_net_node("net_gw", "Gateway & DNS " .. sys_info.gateway_ip, "#00f0ff", 13,
+    "Шлюз и DNS: " .. sys_info.gateway_ip .. "\nNAT-трансляция для " .. sys_info.local_ip)
 reg_net_node("net_isp", "Carrier / ISP Core (CGNAT)", "#ffaa00", 12,
     "Ядро сети оператора связи\nМаршрутизация в магистральный Интернет")
 reg_net_node("net_dns", "Upstream DNS Resolver (Port 53)", "#39ff14", 12,
@@ -62,17 +68,19 @@ minetest.register_chatcommand("net_map", {
         mod_storage:set_int("net_built", 1)
         local p = minetest.get_player_by_name(name)
         if p then p:set_pos({x = -5, y = 14, z = 20}) end
-        return true, c_cyan("[NETWORK TOPOLOGY] ") .. c_lime("Построены 4 башни: 192.168.40.159 -> ISP -> DNS -> Internet!")
+        return true, c_cyan("[NETWORK TOPOLOGY] ")
+            .. c_lime("Построены 4 башни: " .. sys_info.gateway_ip .. " -> ISP -> DNS -> Internet!")
     end,
 })
 
 local prev_rx, prev_tx = 0, 0
 local link_hud = nil
+local iface_pattern = "^%s*" .. sys_info.iface:gsub("([%-%.%+%[%]%(%)%$%^%%%?%*])", "%%%1") .. ":%s*(.+)"
 
-local function get_wlp1s0_state()
+local function get_iface_state()
     if not ie then return "unknown", 0, 0 end
     local state = "down"
-    local fs = ie.io.open("/sys/class/net/wlp1s0/operstate", "r")
+    local fs = ie.io.open("/sys/class/net/" .. sys_info.iface .. "/operstate", "r")
     if fs then
         state = (fs:read("*l") or "down"):gsub("%s+", "")
         fs:close()
@@ -81,9 +89,10 @@ local function get_wlp1s0_state()
     local fn = ie.io.open("/proc/net/dev", "r")
     if fn then
         for line in fn:lines() do
-            if line:match("wlp1s0:") then
+            local payload = line:match(iface_pattern)
+            if payload then
                 local idx, rxb, txb = 0, 0, 0
-                for n in line:match("wlp1s0:%s*(.+)"):gmatch("(%d+)") do
+                for n in payload:gmatch("(%d+)") do
                     idx = idx + 1
                     if idx == 1 then rxb = tonumber(n) or 0 end
                     if idx == 9 then txb = tonumber(n) or 0 end
@@ -108,15 +117,15 @@ minetest.register_globalstep(function(dtime)
         net_timer = 0
         if mod_storage:get_int("net_built") ~= 1 then return end
 
-        local state = get_wlp1s0_state()
+        local state, drx, dtx = get_iface_state()
         if not link_hud or not link_hud:get_pos() then
             link_hud = minetest.add_entity({x = 0, y = 16, z = 20}, "linux_kernel_3d:net_hud")
         end
         if link_hud and link_hud:get_pos() then
             link_hud:set_properties({
                 nametag = (state == "up")
-                    and "LINK UP: 192.168.40.59 <===> 192.168.40.159 (Gateway & DNS)"
-                    or  "LINK DOWN: 192.168.40.159 UNREACHABLE",
+                    and string.format("LINK UP [%s]: %s <===> %s", sys_info.iface, sys_info.local_ip, sys_info.gateway_ip)
+                    or  string.format("LINK DOWN [%s]: %s UNREACHABLE", sys_info.iface, sys_info.gateway_ip),
                 nametag_color = (state == "up") and "#39ff14" or "#ff2a55"
             })
         end
@@ -127,24 +136,28 @@ minetest.register_globalstep(function(dtime)
                     pos = {x = (math.random()-0.5)*3, y = 11.5 + math.random()*3, z = 19},
                     velocity = {x = 0, y = 0.4, z = -2.0},
                     expirationtime = 0.8, size = 2.6,
-                    texture = "default_steel_block.png^[colorize:#ff2a55:245", glow = 14,
+                    texture = TEX_DOWN, glow = 14,
                 })
             end
-        else
+        elseif (drx + dtx) > 0 then
             local hops = {13, 26, 44, 62}
             for _, hz in ipairs(hops) do
-                minetest.add_particle({
-                    pos = {x = -0.6, y = 12.2, z = hz},
-                    velocity = {x = 0, y = 0.1, z = 17.5},
-                    expirationtime = 1.05, size = 2.8,
-                    texture = "default_steel_block.png^[colorize:#ff00aa:250", glow = 14,
-                })
-                minetest.add_particle({
-                    pos = {x = 0.6, y = 12.8, z = hz + 18},
-                    velocity = {x = 0, y = -0.1, z = -17.5},
-                    expirationtime = 1.05, size = 2.8,
-                    texture = "default_steel_block.png^[colorize:#00f0ff:250", glow = 14,
-                })
+                if dtx > 0 then
+                    minetest.add_particle({
+                        pos = {x = -0.6, y = 12.2, z = hz},
+                        velocity = {x = 0, y = 0.1, z = 17.5},
+                        expirationtime = 1.05, size = 2.8,
+                        texture = TEX_TX, glow = 14,
+                    })
+                end
+                if drx > 0 then
+                    minetest.add_particle({
+                        pos = {x = 0.6, y = 12.8, z = hz + 18},
+                        velocity = {x = 0, y = -0.1, z = -17.5},
+                        expirationtime = 1.05, size = 2.8,
+                        texture = TEX_RX, glow = 14,
+                    })
+                end
             end
         end
     end

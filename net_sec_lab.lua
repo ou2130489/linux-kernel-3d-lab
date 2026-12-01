@@ -1,9 +1,20 @@
-local ie, mod_storage = ...
+local ie, mod_storage, sys_info = ...
+sys_info = sys_info or {iface = "lo", gateway_ip = "127.0.0.1", local_ip = "127.0.0.1"}
 
 local function c_cyan(t) return minetest.colorize("#00f0ff", t) end
 local function c_lime(t) return minetest.colorize("#39ff14", t) end
 local function c_gold(t) return minetest.colorize("#ffcc00", t) end
 local function c_red(t)  return minetest.colorize("#ff2a55", t) end
+
+local BEACON_TEX = {
+    idle  = "default_obsidian.png^(default_glass.png^[colorize:#8888aa:220)",
+    tcp   = "default_obsidian.png^(default_glass.png^[colorize:#00f0ff:230)",
+    https = "default_obsidian.png^(default_glass.png^[colorize:#39ff14:230)",
+    quic  = "default_obsidian.png^(default_glass.png^[colorize:#ff00aa:230)",
+}
+for k, t in pairs(BEACON_TEX) do
+    BEACON_TEX[k] = {t, t, t, t, t, t}
+end
 
 local socket_entities = {}
 local active_spawners = {}
@@ -21,7 +32,7 @@ local attacks = {
     dns_spoof = {
         title = "DNS Spoofing (Подмена кэша :53)",
         color = "#ffcc00",
-        desc = "АТАКА: Отравление UDP-ответов DNS между 192.168.40.159 и сервером DNS! Подмена IP-адресов доменов.",
+        desc = "АТАКА: Отравление UDP-ответов DNS между " .. sys_info.gateway_ip .. " и сервером DNS! Подмена IP-адресов.",
         hint = "РЕШЕНИЕ: Активируйте криптографическую проверку DNSSEC и шифрованный транспорт DoT/DoH.",
         fix_id = "fix_dns",
         fix_label = "Защита: Включить DNSSEC + DNS-over-TLS",
@@ -30,20 +41,20 @@ local attacks = {
     port_scan = {
         title = "Nmap Port Scan (Разведка портов)",
         color = "#ff00aa",
-        desc = "АТАКА: Внешний сканер перебирает открытые порты вашей карты Realtek RTL8821CE (22, 80, 443, 8080).",
+        desc = "АТАКА: Внешний сканер перебирает открытые порты интерфейса " .. sys_info.iface .. " (22, 80, 443, 8080).",
         hint = "РЕШЕНИЕ: Включите политику по умолчанию DROP в фаерволе ядра (nftables input policy drop).",
         fix_id = "fix_scan",
         fix_label = "Защита: nftables Default DROP + Stealth Mode",
         fixed_msg = "ОТБИТО! Фаервол Netfilter переведён в режим DROP для непрошеных входящих пакетов."
     },
     arp_mitm = {
-        title = "ARP Spoofing (MITM на шлюзе 192.168.40.159)",
+        title = "ARP Spoofing (MITM на шлюзе " .. sys_info.gateway_ip .. ")",
         color = "#ff6600",
-        desc = "АТАКА: Ложные ARP-ответы в локальной Wi-Fi сети! Злоумышленник подменяет MAC-адрес шлюза 192.168.40.159.",
+        desc = "АТАКА: Ложные ARP-ответы в локальной сети! Злоумышленник подменяет MAC-адрес шлюза " .. sys_info.gateway_ip .. ".",
         hint = "РЕШЕНИЕ: Закрепите статическую ARP-запись шлюза (ip neigh replace ... nud permanent) и TLS.",
         fix_id = "fix_arp",
         fix_label = "Защита: Static ARP Entry + Принудительный TLS",
-        fixed_msg = "ОТБИТО! MAC-адрес шлюза 192.168.40.159 зафиксирован в таблице соседей ядра (permanent)."
+        fixed_msg = "ОТБИТО! MAC-адрес шлюза " .. sys_info.gateway_ip .. " зафиксирован в таблице соседей ядра (permanent)."
     }
 }
 
@@ -55,8 +66,7 @@ local function decode_hex_addr(hex_str)
     local b2 = tonumber(ip_hex:sub(5, 6), 16)
     local b1 = tonumber(ip_hex:sub(7, 8), 16)
     local port = tonumber(port_hex, 16)
-    local ip = string.format("%d.%d.%d.%d", b1, b2, b3, b4)
-    return ip, port
+    return string.format("%d.%d.%d.%d", b1, b2, b3, b4), port
 end
 
 local function detect_proto(proto, port)
@@ -108,14 +118,7 @@ end
 minetest.register_entity("linux_kernel_3d:port_beacon", {
     initial_properties = {
         visual = "cube",
-        textures = {
-            "default_obsidian.png^(default_glass.png^[colorize:#00f0ff:220)",
-            "default_obsidian.png^(default_glass.png^[colorize:#00f0ff:220)",
-            "default_obsidian.png^(default_glass.png^[colorize:#00f0ff:220)",
-            "default_obsidian.png^(default_glass.png^[colorize:#00f0ff:220)",
-            "default_obsidian.png^(default_glass.png^[colorize:#00f0ff:220)",
-            "default_obsidian.png^(default_glass.png^[colorize:#00f0ff:220)"
-        },
+        textures = BEACON_TEX.tcp,
         visual_size = {x = 0.85, y = 0.85, z = 0.85},
         physical = false,
         pointable = true,
@@ -130,33 +133,53 @@ minetest.register_entity("linux_kernel_3d:port_beacon", {
     end,
 })
 
+local function get_or_spawn_beacon(idx, pos)
+    local ent = socket_entities[idx]
+    if ent and ent:get_pos() then
+        ent:set_pos(pos)
+        return ent
+    end
+    ent = minetest.add_entity(pos, "linux_kernel_3d:port_beacon")
+    socket_entities[idx] = ent
+    return ent
+end
+
 local function update_socket_beacons()
     if mod_storage:get_int("net_built") ~= 1 then return end
     local sockets = get_live_sockets()
-    for _, ent in ipairs(socket_entities) do
+    local needed = (#sockets == 0) and 1 or #sockets
+
+    for i = #socket_entities, needed + 1, -1 do
+        local ent = socket_entities[i]
         if ent and ent:get_pos() then ent:remove() end
+        socket_entities[i] = nil
     end
-    socket_entities = {}
 
     if #sockets == 0 then
-        local ent = minetest.add_entity({x = 0, y = 24.5, z = 80}, "linux_kernel_3d:port_beacon")
+        local ent = get_or_spawn_beacon(1, {x = 0, y = 24.5, z = 80})
         if ent then
-            ent:set_properties({nametag = "Ожидание внешних соединений (/proc/net/tcp)", nametag_color = "#8888aa"})
-            table.insert(socket_entities, ent)
+            ent:set_properties({
+                textures = BEACON_TEX.idle,
+                nametag = "Ожидание внешних соединений (/proc/net/tcp)",
+                nametag_color = "#8888aa"
+            })
+            local luaent = ent:get_luaentity()
+            if luaent then luaent.info_text = "" end
         end
         return
     end
 
+    local step = (2 * math.pi) / #sockets
     for idx, s in ipairs(sockets) do
-        local angle = (idx - 1) * (2 * math.pi / #sockets)
+        local angle = (idx - 1) * step
         local pos = {x = math.cos(angle) * 3.2, y = 24.5 + (idx % 2) * 1.4, z = 80 + math.sin(angle) * 3.2}
+        local tex = (s.port == 443) and ((s.proto == "UDP") and BEACON_TEX.quic or BEACON_TEX.https) or BEACON_TEX.tcp
         local col = (s.port == 443) and ((s.proto == "UDP") and "#ff00aa" or "#39ff14") or "#00f0ff"
-        local ent = minetest.add_entity(pos, "linux_kernel_3d:port_beacon")
+        local ent = get_or_spawn_beacon(idx, pos)
         if ent then
-            local tex = "default_obsidian.png^(default_glass.png^[colorize:" .. col .. ":230)"
-            ent:set_properties({textures = {tex, tex, tex, tex, tex, tex}, nametag = s.label .. "\n-> " .. s.peer, nametag_color = col})
-            ent:get_luaentity().info_text = s.label .. " | Удалённый узел: " .. s.peer
-            table.insert(socket_entities, ent)
+            ent:set_properties({textures = tex, nametag = s.label .. "\n-> " .. s.peer, nametag_color = col})
+            local luaent = ent:get_luaentity()
+            if luaent then luaent.info_text = s.label .. " | Удалённый узел: " .. s.peer end
         end
     end
 end
@@ -172,34 +195,25 @@ local function sync_attack_spawner(cur_atk)
     local a = attacks[cur_atk]
     if not a then return end
 
-    local tex = "default_steel_block.png^[colorize:" .. a.color .. ":250"
     local def = {
         amount = 28, time = 0,
         minexptime = 1.0, maxexptime = 2.0,
         minsize = 2.4, maxsize = 3.4,
-        texture = tex, glow = 14,
+        texture = "default_steel_block.png^[colorize:" .. a.color .. ":250", glow = 14,
     }
 
     if cur_atk == "syn_flood" then
-        def.minpos = {x = -2.5, y = 12, z = 78}
-        def.maxpos = {x = 2.5, y = 15, z = 80}
-        def.minvel = {x = 0, y = -0.2, z = -34}
-        def.maxvel = {x = 0, y = 0.2, z = -38}
+        def.minpos, def.maxpos = {x = -2.5, y = 12, z = 78}, {x = 2.5, y = 15, z = 80}
+        def.minvel, def.maxvel = {x = 0, y = -0.2, z = -34}, {x = 0, y = 0.2, z = -38}
     elseif cur_atk == "dns_spoof" then
-        def.minpos = {x = -3.5, y = 11, z = 23}
-        def.maxpos = {x = 3.5, y = 18, z = 29}
-        def.minvel = {x = -2, y = 1.5, z = -2}
-        def.maxvel = {x = 2, y = 3.5, z = 2}
+        def.minpos, def.maxpos = {x = -3.5, y = 11, z = 23}, {x = 3.5, y = 18, z = 29}
+        def.minvel, def.maxvel = {x = -2, y = 1.5, z = -2}, {x = 2, y = 3.5, z = 2}
     elseif cur_atk == "port_scan" then
-        def.minpos = {x = -8, y = 11, z = 18}
-        def.maxpos = {x = 8, y = 16, z = 19}
-        def.minvel = {x = 0, y = 0, z = -8}
-        def.maxvel = {x = 0, y = 0, z = -10}
+        def.minpos, def.maxpos = {x = -8, y = 11, z = 18}, {x = 8, y = 16, z = 19}
+        def.minvel, def.maxvel = {x = 0, y = 0, z = -8}, {x = 0, y = 0, z = -10}
     elseif cur_atk == "arp_mitm" then
-        def.minpos = {x = -2, y = 11, z = 18}
-        def.maxpos = {x = 2, y = 15, z = 21}
-        def.minvel = {x = -3, y = 1, z = -2}
-        def.maxvel = {x = 3, y = 3, z = 2}
+        def.minpos, def.maxpos = {x = -2, y = 11, z = 18}, {x = 2, y = 15, z = 21}
+        def.minvel, def.maxvel = {x = -3, y = 1, z = -2}, {x = 3, y = 3, z = 2}
     end
     active_spawners[cur_atk] = minetest.add_particlespawner(def)
 end
@@ -213,10 +227,11 @@ local function show_admin_console(pname, output_text)
     if atk then status_lbl = c_red("ВНИМАНИЕ! ИДЁТ АТАКА: " .. atk.title) end
 
     local out = output_text or (atk and (atk.desc .. "\n\n" .. atk.hint) or "Выберите утилиту диагностики слева или включите Киберполигон.")
+    local header = string.format("NET-SEC & SYSADMIN CONSOLE // %s (%s)", sys_info.iface, sys_info.local_ip)
 
     local fs = "size[12.2,9.0]" ..
         "bgcolor[#060b16f5;true]" ..
-        "label[0.3,0.2;" .. c_cyan("NET-SEC & SYSADMIN CONSOLE // DEBIAN 13 (wlp1s0)") .. "]" ..
+        "label[0.3,0.2;" .. c_cyan(header) .. "]" ..
         "label[0.3,0.6;" .. status_lbl .. "]" ..
         "box[0.3,1.0;11.6,0.04;#00f0ff]" ..
         "button[0.3,1.2;3.4,0.65;btn_ss;Сокеты (ss -tunap)]" ..
@@ -243,13 +258,22 @@ local function show_admin_console(pname, output_text)
     minetest.show_formspec(pname, "linux_kernel_3d:admin_console", fs)
 end
 
+local function exec_cmd_async(cmd)
+    local async_ie = minetest.request_insecure_environment and minetest.request_insecure_environment()
+    if not async_ie then return nil end
+    local h = async_ie.io.popen(cmd)
+    if not h then return "Ошибка запуска процесса." end
+    local res = h:read("*a")
+    h:close()
+    return res
+end
+
 minetest.register_on_player_receive_fields(function(player, formname, fields)
     if formname ~= "linux_kernel_3d:admin_console" then return end
     local pname = player:get_player_name()
 
     if fields.btn_toggle_lab then
-        local cur = mod_storage:get_int("sec_lab_active")
-        local next_st = (cur == 1) and 0 or 1
+        local next_st = (mod_storage:get_int("sec_lab_active") == 1) and 0 or 1
         mod_storage:set_int("sec_lab_active", next_st)
         if next_st == 0 then
             mod_storage:set_string("active_attack", "")
@@ -266,7 +290,7 @@ minetest.register_on_player_receive_fields(function(player, formname, fields)
             sync_attack_spawner(key)
             minetest.chat_send_all(c_red("[SECURITY ALERT] ") .. c_gold("Запущена атака: " .. attacks[key].title))
             minetest.chat_send_player(pname, c_cyan("[ПОДСКАЗКА] ")
-             .. attacks[key].hint .. " (Вернитесь к зелёному терминалу и нажмите ПКМ для устранения)")
+                .. attacks[key].hint .. " (Вернитесь к зелёному терминалу и нажмите ПКМ для устранения)")
             minetest.close_formspec(pname, "linux_kernel_3d:admin_console")
             return
         end
@@ -286,14 +310,27 @@ minetest.register_on_player_receive_fields(function(player, formname, fields)
     local cmd = nil
     if fields.btn_ss then cmd = "ss -tunap 2>/dev/null | head -n 22"
     elseif fields.btn_ports then cmd = "ss -tulpn 2>/dev/null"
-    elseif fields.btn_route then cmd = "ip -4 addr show wlp1s0; echo '--- ROUTES ---'; ip route show"
+    elseif fields.btn_route then cmd = "ip -4 addr show " .. sys_info.iface .. "; echo '--- ROUTES ---'; ip route show"
     elseif fields.btn_dns then cmd = "cat /etc/resolv.conf; echo '--- ARP TABLE ---'; ip neigh show" end
 
     if cmd then
-        local h = ie.io.popen(cmd)
-        local res = h and h:read("*a") or "Ошибка чтения."
-        if h then h:close() end
-        show_admin_console(pname, res)
+        if minetest.handle_async then
+            show_admin_console(pname, "Выполняется системный запрос: " .. cmd .. "\nОжидание ответа ядра...")
+            minetest.handle_async(exec_cmd_async, function(res)
+                if not minetest.get_player_by_name(pname) then return end
+                if res == nil then
+                    local h = ie.io.popen(cmd)
+                    res = h and h:read("*a") or "Ошибка чтения."
+                    if h then h:close() end
+                end
+                show_admin_console(pname, res)
+            end, cmd)
+        else
+            local h = ie.io.popen(cmd)
+            local res = h and h:read("*a") or "Ошибка чтения."
+            if h then h:close() end
+            show_admin_console(pname, res)
+        end
     end
 end)
 

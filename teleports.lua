@@ -1,13 +1,16 @@
+local sys_info = ...
+sys_info = sys_info or {gateway_ip = "127.0.0.1"}
+
 local function c_cyan(t) return minetest.colorize("#00f0ff", t) end
 local function c_lime(t) return minetest.colorize("#39ff14", t) end
 
 local destinations = {
     {id = "tp_bios", label = "Этаж 0: AMI BIOS / UEFI (Y=3)",         pos = {x = 0, y = 4, z = -4}},
-    {id = "tp_hw",   label = "Этаж 1: Плата Intel N95 & Wi-Fi (Y=11)", pos = {x = 0, y = 12, z = -12}},
+    {id = "tp_hw",   label = "Этаж 1: Плата & Сетевой чип (Y=11)",    pos = {x = 0, y = 12, z = -12}},
     {id = "tp_kern", label = "Этаж 2: Kernel Space Ring 0 (Y=19)",     pos = {x = 0, y = 20, z = -9}},
     {id = "tp_user", label = "Этаж 3: User Space Ring 3 (Y=27)",       pos = {x = 0, y = 28, z = -9}},
     {id = "tp_htop", label = "Этаж 4: 3D-Диспетчер задач (Y=35)",      pos = {x = 0, y = 36, z = -8}},
-    {id = "tp_gw",   label = "Сеть: Шлюз 192.168.40.159 & SecOps",     pos = {x = 2, y = 12, z = 19}},
+    {id = "tp_gw",   label = "Сеть: Шлюз " .. sys_info.gateway_ip .. " & SecOps", pos = {x = 2, y = 12, z = 19}},
     {id = "tp_wan",  label = "Сеть: Башня Internet (:443 / QUIC)",     pos = {x = 0, y = 13, z = 73}},
 }
 

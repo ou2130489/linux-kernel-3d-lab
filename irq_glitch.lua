@@ -1,24 +1,40 @@
-local ie, mod_storage = ...
+local ie, mod_storage, sys_info = ...
+sys_info = sys_info or {cpu_model = "Generic Linux CPU", iface = "lo"}
 
 local function c_cyan(t) return minetest.colorize("#00f0ff", t) end
 local function c_red(t)  return minetest.colorize("#ff2a55", t) end
 local function c_gold(t) return minetest.colorize("#ffcc00", t) end
 
+local TEX_RX  = "default_steel_block.png^[colorize:#00f0ff:250"
+local TEX_TX  = "default_steel_block.png^[colorize:#ff00aa:250"
+local TEX_BUS = "default_steel_block.png^[colorize:#00ff88:240"
+
+local GLITCH_TEX = {
+    ["#ff2a55"] = "default_steel_block.png^[colorize:#ff2a55:240",
+    ["#ff00aa"] = "default_steel_block.png^[colorize:#ff00aa:240",
+    ["#ffcc00"] = "default_steel_block.png^[colorize:#ffcc00:240",
+    ["#00f0ff"] = "default_steel_block.png^[colorize:#00f0ff:240",
+    ["#bd00ff"] = "default_steel_block.png^[colorize:#bd00ff:240",
+    ["#39ff14"] = "default_steel_block.png^[colorize:#39ff14:240",
+}
+
 local prev_net = {rx_b = 0, tx_b = 0, rx_p = 0, tx_p = 0}
 local prev_cpu = {idle = 0, total = 0}
 local net_hud_obj = nil
 local storm_announced = false
+local iface_pattern = "^%s*" .. sys_info.iface:gsub("([%-%.%+%[%]%(%)%$%^%%%?%*])", "%%%1") .. ":%s*(.+)"
 
-local function read_wlp1s0()
+local function read_net_dev()
     if not ie then return {rx_kb = 0, tx_kb = 0, rx_pkts = 0, tx_pkts = 0} end
     local f = ie.io.open("/proc/net/dev", "r")
     if not f then return {rx_kb = 0, tx_kb = 0, rx_pkts = 0, tx_pkts = 0} end
 
     local res = {rx_kb = 0, tx_kb = 0, rx_pkts = 0, tx_pkts = 0}
     for line in f:lines() do
-        if line:match("wlp1s0:") then
+        local payload = line:match(iface_pattern)
+        if payload then
             local nums = {}
-            for n in line:match("wlp1s0:%s*(.+)"):gmatch("(%d+)") do
+            for n in payload:gmatch("(%d+)") do
                 table.insert(nums, tonumber(n))
             end
             local rxb = nums[1] or 0
@@ -45,48 +61,37 @@ local function render_wifi_streams(net)
     end
     if net_hud_obj and net_hud_obj:get_pos() then
         net_hud_obj:set_properties({
-            nametag = string.format("Realtek RTL8821CE [wlp1s0]\nRX: %.1f KB/s (%d pkt) | TX: %.1f KB/s (%d pkt)",
-                net.rx_kb, net.rx_pkts, net.tx_kb, net.tx_pkts),
+            nametag = string.format("NIC [%s]\nRX: %.1f KB/s (%d pkt) | TX: %.1f KB/s (%d pkt)",
+                sys_info.iface, net.rx_kb, net.rx_pkts, net.tx_kb, net.tx_pkts),
             nametag_color = (net.rx_pkts + net.tx_pkts > 0) and "#00f0ff" or "#8888aa"
         })
     end
 
     if net.rx_pkts > 0 or net.rx_kb > 0 then
         local bursts = math.min(math.max(math.ceil(net.rx_pkts / 3), 4), 18)
-        local tex_rx = "default_steel_block.png^[colorize:#00f0ff:250"
         for i = 1, bursts do
             local ant_x = (i % 2 == 0) and -2 or 2
             minetest.add_particle({
                 pos = {x = ant_x, y = 12.5, z = 16},
                 velocity = {x = 0, y = -0.8, z = -6.5},
-                expirationtime = 0.9,
-                size = 3.0,
-                texture = tex_rx,
-                glow = 14,
+                expirationtime = 0.9, size = 3.0, texture = TEX_RX, glow = 14,
             })
             minetest.add_particle({
                 pos = {x = (math.random()-0.5)*2, y = 11.5, z = 10},
                 velocity = {x = 0, y = 14.0, z = -2.0},
-                expirationtime = 1.7,
-                size = 2.6,
-                texture = tex_rx,
-                glow = 14,
+                expirationtime = 1.7, size = 2.6, texture = TEX_RX, glow = 14,
             })
         end
     end
 
     if net.tx_pkts > 0 or net.tx_kb > 0 then
         local bursts = math.min(math.max(math.ceil(net.tx_pkts / 3), 4), 18)
-        local tex_tx = "default_steel_block.png^[colorize:#ff00aa:250"
         for i = 1, bursts do
             local ant_x = (i % 2 == 0) and 2 or -2
             minetest.add_particle({
                 pos = {x = ant_x, y = 12.2, z = 10},
                 velocity = {x = 0, y = 1.0, z = 7.5},
-                expirationtime = 0.9,
-                size = 3.0,
-                texture = tex_tx,
-                glow = 14,
+                expirationtime = 0.9, size = 3.0, texture = TEX_TX, glow = 14,
             })
         end
     end
@@ -127,17 +132,14 @@ minetest.register_globalstep(function(dtime)
         tick = 0
         if mod_storage:get_int("built") ~= 1 then return end
 
-        local net = read_wlp1s0()
+        local net = read_net_dev()
         render_wifi_streams(net)
 
         local rz = ({-3, -1, 1, 3})[math.random(1, 4)]
         minetest.add_particle({
             pos = {x = -2, y = 11.2, z = rz},
             velocity = {x = 8.5, y = 0, z = 0},
-            expirationtime = 1.0,
-            size = 2.2,
-            texture = "default_steel_block.png^[colorize:#00ff88:240",
-            glow = 14,
+            expirationtime = 1.0, size = 2.2, texture = TEX_BUS, glow = 14,
         })
 
         local cpu_pct, load1 = read_cpu_usage()
@@ -145,18 +147,19 @@ minetest.register_globalstep(function(dtime)
         if cpu_pct > 0.65 and not storm_announced then
             storm_announced = true
             minetest.chat_send_all(c_red("[GLITCH STORM] ")
-             .. c_gold(string.format("Intel N95: %d%% | LoadAvg: %.2f", math.floor(cpu_pct*100), load1)))
+                .. c_gold(string.format("%s: %d%% | LoadAvg: %.2f", sys_info.cpu_model, math.floor(cpu_pct*100), load1)))
         elseif cpu_pct < 0.45 then
             storm_announced = false
         end
         local cols = (cpu_pct > 0.65) and {"#ff2a55", "#ff00aa", "#ffcc00"} or {"#00f0ff", "#bd00ff", "#39ff14"}
         for _ = 1, p_cnt do
+            local col = cols[math.random(1, #cols)]
             minetest.add_particle({
                 pos = {x = math.random(-12, 12), y = math.random(11, 35), z = math.random(-12, 12)},
                 velocity = {x = (math.random()-0.5)*10, y = (math.random()-0.5)*5, z = (math.random()-0.5)*10},
                 expirationtime = 0.8,
                 size = 1.5 + cpu_pct * 2.2,
-                texture = "default_steel_block.png^[colorize:" .. cols[math.random(1, #cols)] .. ":240",
+                texture = GLITCH_TEX[col],
                 glow = 14,
             })
         end
@@ -164,10 +167,11 @@ minetest.register_globalstep(function(dtime)
 end)
 
 minetest.register_chatcommand("glitch_test", {
-    description = "5-секундный тест нагрузки Intel N95",
+    description = "5-секундный тест нагрузки CPU",
     func = function(_)
         if not ie then return false, "Нет доступа к insecure_environment" end
-        ie.os.execute("timeout 5s sh -c 'yes > /dev/null & yes > /dev/null & yes > /dev/null & wait' &")
-        return true, c_cyan("[GLITCH TEST] ") .. c_gold("Запущен 5-секундный стресс-импульс на Intel N95!")
+        ie.os.execute("timeout -k 1s 5s sh -c 'yes > /dev/null & yes > /dev/null & yes > /dev/null & wait' &")
+        return true, c_cyan("[GLITCH TEST] ")
+            .. c_gold("Запущен 5-секундный стресс-импульс на " .. sys_info.cpu_model .. "!")
     end,
 })

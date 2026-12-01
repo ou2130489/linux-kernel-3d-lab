@@ -193,16 +193,31 @@ minetest.register_chatcommand("kernel", {
     end,
 })
 
-local load_pg = loadfile(minetest.get_modpath("linux_kernel_3d") .. "/proc_graph.lua")
-if load_pg then load_pg(ie) end
-local load_irq = loadfile(minetest.get_modpath("linux_kernel_3d") .. "/irq_glitch.lua")
-if load_irq then load_irq(ie, mod_storage) end
+local modpath = minetest.get_modpath("linux_kernel_3d")
+local load_probe = loadfile(modpath .. "/sys_probe.lua")
+local sys_probe = load_probe and load_probe(ie)
+local sys_info = sys_probe and sys_probe.collect() or {
+    cpu_model = "Generic Linux CPU",
+    ram_gb = 4,
+    iface = "lo",
+    gateway_ip = "127.0.0.1",
+    local_ip = "127.0.0.1",
+}
 
-local load_sec = loadfile(minetest.get_modpath("linux_kernel_3d") .. "/net_sec_lab.lua")
-if load_sec then load_sec(ie, mod_storage) end
+local load_pg = loadfile(modpath .. "/proc_graph.lua")
+if load_pg then load_pg(ie, sys_info) end
 
-local load_net = loadfile(minetest.get_modpath("linux_kernel_3d") .. "/net_topology.lua")
-if load_net then load_net(ie, mod_storage) end
+local load_irq = loadfile(modpath .. "/irq_glitch.lua")
+if load_irq then load_irq(ie, mod_storage, sys_info) end
+
+local load_sec = loadfile(modpath .. "/net_sec_lab.lua")
+if load_sec then load_sec(ie, mod_storage, sys_info) end
+
+local load_net = loadfile(modpath .. "/net_topology.lua")
+if load_net then load_net(ie, mod_storage, sys_info) end
+
+local load_tp = loadfile(modpath .. "/teleports.lua")
+if load_tp then load_tp(sys_info) end
 
 minetest.register_chatcommand("clear_ents", {
     description = "Очистить все временные 3D-сущности мода в радиусе 120 блоков",
@@ -217,5 +232,3 @@ minetest.register_chatcommand("clear_ents", {
         return true, minetest.colorize("#39ff14", "[CLEANUP] Удалено временных объектов: " .. cnt)
     end,
 })
-
-dofile(minetest.get_modpath("linux_kernel_3d") .. "/teleports.lua")
