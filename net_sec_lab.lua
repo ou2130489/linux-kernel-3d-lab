@@ -265,13 +265,14 @@ minetest.register_on_player_receive_fields(function(player, formname, fields)
             mod_storage:set_string("active_attack", key)
             sync_attack_spawner(key)
             minetest.chat_send_all(c_red("[SECURITY ALERT] ") .. c_gold("Запущена атака: " .. attacks[key].title))
-            minetest.chat_send_player(pname, c_cyan("[ПОДСКАЗКА] ") .. attacks[key].hint .. " (Вернитесь к зелёному терминалу и нажмите ПКМ для устранения)")
+            minetest.chat_send_player(pname, c_cyan("[ПОДСКАЗКА] ")
+             .. attacks[key].hint .. " (Вернитесь к зелёному терминалу и нажмите ПКМ для устранения)")
             minetest.close_formspec(pname, "linux_kernel_3d:admin_console")
             return
         end
     end
 
-    for key, a in pairs(attacks) do
+    for _, a in pairs(attacks) do
         if fields[a.fix_id] then
             mod_storage:set_string("active_attack", "")
             sync_attack_spawner("")
@@ -301,7 +302,7 @@ minetest.register_node("linux_kernel_3d:secops_terminal", {
     tiles = {"default_obsidian.png^(default_mese_block.png^[colorize:#39ff14:225)"},
     light_source = 14,
     groups = {cracky = 2},
-    on_rightclick = function(pos, node, clicker)
+    on_rightclick = function(_, _, clicker)
         show_admin_console(clicker:get_player_name())
     end,
 })

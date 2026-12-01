@@ -108,7 +108,7 @@ minetest.register_globalstep(function(dtime)
         net_timer = 0
         if mod_storage:get_int("net_built") ~= 1 then return end
 
-        local state, drx, dtx = get_wlp1s0_state()
+        local state = get_wlp1s0_state()
         if not link_hud or not link_hud:get_pos() then
             link_hud = minetest.add_entity({x = 0, y = 16, z = 20}, "linux_kernel_3d:net_hud")
         end
@@ -122,7 +122,7 @@ minetest.register_globalstep(function(dtime)
         end
 
         if state ~= "up" then
-            for i = 1, 6 do
+            for _ = 1, 6 do
                 minetest.add_particle({
                     pos = {x = (math.random()-0.5)*3, y = 11.5 + math.random()*3, z = 19},
                     velocity = {x = 0, y = 0.4, z = -2.0},

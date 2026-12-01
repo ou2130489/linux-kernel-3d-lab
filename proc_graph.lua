@@ -97,7 +97,8 @@ end
 minetest.register_entity("linux_kernel_3d:proc_node", {
     initial_properties = {
         visual = "cube",
-        textures = {"default_obsidian.png", "default_obsidian.png", "default_obsidian.png", "default_obsidian.png", "default_obsidian.png", "default_obsidian.png"},
+        textures = {"default_obsidian.png", "default_obsidian.png",
+         "default_obsidian.png", "default_obsidian.png", "default_obsidian.png", "default_obsidian.png"},
         visual_size = {x = 0.65, y = 0.65, z = 0.65},
         physical = false,
         pointable = true, static_save = false,
@@ -135,7 +136,7 @@ local function update_3d_graph()
     local level_counters = {}
     local positions = {}
 
-    for pid, p in pairs(list) do
+    for pid, _ in pairs(list) do
         local depth = math.min(get_depth(pid, list), 6)
         level_counters[depth] = (level_counters[depth] or 0) + 1
         local idx = level_counters[depth]
@@ -221,6 +222,7 @@ minetest.register_chatcommand("htop3d", {
         local status = update_3d_graph()
         local player = minetest.get_player_by_name(name)
         if player then player:set_pos({x = 0, y = 35.5, z = -8}) end
-        return true, c_cyan("[GLITCH HTOP-3D] ") .. c_lime("Активных процессов: " .. tostring(status) .. ". ") .. c_mag("Тонкие нити связывают User Space с железом Intel N95 сквозь все кольца!")
+        return true, c_cyan("[GLITCH HTOP-3D] ") .. c_lime("Активных процессов: "
+         .. tostring(status) .. ". ") .. c_mag("Тонкие нити связывают User Space с железом Intel N95 сквозь все кольца!")
     end,
 })

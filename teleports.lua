@@ -43,7 +43,7 @@ minetest.register_node("linux_kernel_3d:teleporter", {
     on_construct = function(pos)
         minetest.get_meta(pos):set_string("infotext", "Телепорт по уровням системы\nНажмите ПКМ для выбора этажа")
     end,
-    on_rightclick = function(pos, node, clicker)
+    on_rightclick = function(_, _, clicker)
         show_tp_menu(clicker:get_player_name())
     end,
 })

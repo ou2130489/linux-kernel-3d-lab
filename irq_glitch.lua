@@ -144,12 +144,13 @@ minetest.register_globalstep(function(dtime)
         local p_cnt = math.floor(cpu_pct * 45)
         if cpu_pct > 0.65 and not storm_announced then
             storm_announced = true
-            minetest.chat_send_all(c_red("[GLITCH STORM] ") .. c_gold(string.format("Intel N95: %d%% | LoadAvg: %.2f", math.floor(cpu_pct*100), load1)))
+            minetest.chat_send_all(c_red("[GLITCH STORM] ")
+             .. c_gold(string.format("Intel N95: %d%% | LoadAvg: %.2f", math.floor(cpu_pct*100), load1)))
         elseif cpu_pct < 0.45 then
             storm_announced = false
         end
         local cols = (cpu_pct > 0.65) and {"#ff2a55", "#ff00aa", "#ffcc00"} or {"#00f0ff", "#bd00ff", "#39ff14"}
-        for i = 1, p_cnt do
+        for _ = 1, p_cnt do
             minetest.add_particle({
                 pos = {x = math.random(-12, 12), y = math.random(11, 35), z = math.random(-12, 12)},
                 velocity = {x = (math.random()-0.5)*10, y = (math.random()-0.5)*5, z = (math.random()-0.5)*10},
@@ -164,7 +165,7 @@ end)
 
 minetest.register_chatcommand("glitch_test", {
     description = "5-секундный тест нагрузки Intel N95",
-    func = function(name)
+    func = function(_)
         if not ie then return false, "Нет доступа к insecure_environment" end
         ie.os.execute("timeout 5s sh -c 'yes > /dev/null & yes > /dev/null & yes > /dev/null & wait' &")
         return true, c_cyan("[GLITCH TEST] ") .. c_gold("Запущен 5-секундный стресс-импульс на Intel N95!")

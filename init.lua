@@ -59,10 +59,10 @@ minetest.register_node("linux_kernel_3d:bios_boot_btn", {
     tiles = {"default_obsidian.png^(default_mese_block.png^[colorize:#ffcc00:230)"},
     light_source = 14,
     groups = {cracky = 2},
-    on_rightclick = function(pos, node, clicker)
+    on_rightclick = function(_, _, clicker)
         local pname = clicker:get_player_name()
         minetest.chat_send_player(pname, c_gold("[0.0s AMI BIOS] ") .. "POST пройден! Intel N95 + 16GB DDR4 OK.")
-        for i = 1, 16 do
+        for _ = 1, 16 do
             minetest.add_particle({
                 pos = {x = math.random(-3, 3), y = 3.5, z = math.random(-3, 3)},
                 velocity = {x = 0, y = 7.5, z = 0},
@@ -206,7 +206,7 @@ if load_net then load_net(ie, mod_storage) end
 
 minetest.register_chatcommand("clear_ents", {
     description = "Очистить все временные 3D-сущности мода в радиусе 120 блоков",
-    func = function(name)
+    func = function(_)
         local cnt = 0
         for _, obj in ipairs(minetest.get_objects_inside_radius({x = 0, y = 25, z = 40}, 120)) do
             if not obj:is_player() then
