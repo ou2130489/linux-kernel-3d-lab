@@ -7,7 +7,7 @@ This software module provides an interactive 3D spatial environment designed to 
 ## 2. Functional Requirements
 1. **Hardware & Firmware Visualization:**
    * `AMI UEFI BIOS` layer modeling with an interactive cold-boot sequence (`POST -> Bootloader -> Kernel -> PID 1`).
-   * Motherboard layout featuring CPU cores, L1/L2/L3 caches, DDR4 memory banks, SATA AHCI storage controller, and PCIe WLAN NIC (`wlp1s0`).
+   * Motherboard layout featuring CPU cores, L1/L2/L3 caches, DDR4 memory banks, SATA AHCI storage controller, and active network interface (auto-detected via `/proc/net/route`).
 2. **Kernel & User Space Isolation:**
    * Privilege ring separation (`Ring 0` / `Ring 3`) with interactive system call gates.
    * Read-only visualization of live OS processes from `/proc` with `PID -> PPID` hierarchy and process parameter inspector.
