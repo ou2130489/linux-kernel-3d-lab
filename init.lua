@@ -59,10 +59,10 @@ minetest.register_node("linux_kernel_3d:bios_boot_btn", {
     tiles = {"default_obsidian.png^(default_mese_block.png^[colorize:#ffcc00:230)"},
     light_source = 14,
     groups = {cracky = 2},
-    on_rightclick = function(pos, node, clicker)
+    on_rightclick = function(_, _, clicker)
         local pname = clicker:get_player_name()
         minetest.chat_send_player(pname, c_gold("[0.0s AMI BIOS] ") .. "POST пройден! Intel N95 + 16GB DDR4 OK.")
-        for i = 1, 16 do
+        for _ = 1, 16 do
             minetest.add_particle({
                 pos = {x = math.random(-3, 3), y = 3.5, z = math.random(-3, 3)},
                 velocity = {x = 0, y = 7.5, z = 0},
@@ -193,20 +193,35 @@ minetest.register_chatcommand("kernel", {
     end,
 })
 
-local load_pg = loadfile(minetest.get_modpath("linux_kernel_3d") .. "/proc_graph.lua")
-if load_pg then load_pg(ie) end
-local load_irq = loadfile(minetest.get_modpath("linux_kernel_3d") .. "/irq_glitch.lua")
-if load_irq then load_irq(ie, mod_storage) end
+local modpath = minetest.get_modpath("linux_kernel_3d")
+local load_probe = loadfile(modpath .. "/sys_probe.lua")
+local sys_probe = load_probe and load_probe(ie)
+local sys_info = sys_probe and sys_probe.collect() or {
+    cpu_model = "Generic Linux CPU",
+    ram_gb = 4,
+    iface = "lo",
+    gateway_ip = "127.0.0.1",
+    local_ip = "127.0.0.1",
+}
 
-local load_sec = loadfile(minetest.get_modpath("linux_kernel_3d") .. "/net_sec_lab.lua")
-if load_sec then load_sec(ie, mod_storage) end
+local load_pg = loadfile(modpath .. "/proc_graph.lua")
+if load_pg then load_pg(ie, sys_info) end
 
-local load_net = loadfile(minetest.get_modpath("linux_kernel_3d") .. "/net_topology.lua")
-if load_net then load_net(ie, mod_storage) end
+local load_irq = loadfile(modpath .. "/irq_glitch.lua")
+if load_irq then load_irq(ie, mod_storage, sys_info) end
+
+local load_sec = loadfile(modpath .. "/net_sec_lab.lua")
+if load_sec then load_sec(ie, mod_storage, sys_info) end
+
+local load_net = loadfile(modpath .. "/net_topology.lua")
+if load_net then load_net(ie, mod_storage, sys_info) end
+
+local load_tp = loadfile(modpath .. "/teleports.lua")
+if load_tp then load_tp(sys_info) end
 
 minetest.register_chatcommand("clear_ents", {
     description = "Очистить все временные 3D-сущности мода в радиусе 120 блоков",
-    func = function(name)
+    func = function(_)
         local cnt = 0
         for _, obj in ipairs(minetest.get_objects_inside_radius({x = 0, y = 25, z = 40}, 120)) do
             if not obj:is_player() then
@@ -217,5 +232,3 @@ minetest.register_chatcommand("clear_ents", {
         return true, minetest.colorize("#39ff14", "[CLEANUP] Удалено временных объектов: " .. cnt)
     end,
 })
-
-dofile(minetest.get_modpath("linux_kernel_3d") .. "/teleports.lua")

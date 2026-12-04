@@ -54,6 +54,7 @@ A real-time interactive 3D visualization suite for Linux kernel architecture, ha
 
 ## Repository Structure
 * `init.lua` — Voxel node definitions, 4-tier architecture builder, cold-boot POST sequence simulation.
+* `sys_probe.lua` — Auto-discovery of CPU, RAM, active network interface, local IP, and default gateway via `/proc`.
 * `proc_graph.lua` — `/proc` process parser, `PPID` tree depth calculation, 3D graph and hardware trace renderer.
 * `irq_glitch.lua` — Real-time `/proc/stat`, `/proc/loadavg`, and `/proc/net/dev` telemetry engine.
 * `net_topology.lua` — External network tower builder and `RX/TX` packet flow visualizer.
